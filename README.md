@@ -43,12 +43,16 @@ Run `setup-work-assistant` again after changing its image, driver, mounts, or sa
 
 ## Herdr agent status in Bartender (macOS)
 
-With `hc` (Herdr Core) and `python3` on `PATH`, and Bartender 6 or 7 running
-with Top Shelf enabled, run `~/.local/bin/herdr-agent-sync` in a terminal.
-It mirrors agents reported by `hc events` without a Herdr plugin or vendor
-hooks. Run one copy at a time; Ctrl-C stops it and dismisses its entries when
-Bartender is reachable. Use `--port` if you changed the bridge port from 7823.
-It is not started automatically. No Linux desktop output is installed.
+`chezmoi apply` loads the `local.herdr-agent-sync` LaunchAgent. It starts at
+login, mirrors agents from `hc events` while Herdr.app is open, and dismisses
+its entries when the app quits if Bartender is reachable. It needs `hc` in
+`~/.local/bin` or another directory on the LaunchAgent's PATH, `python3`,
+and Bartender 6 or 7 with Top Shelf enabled. No Herdr plugin or vendor hooks
+are required. No service is installed on Linux.
+
+Check status with `launchctl print "gui/$(id -u)/local.herdr-agent-sync"` or
+read `~/Library/Logs/herdr-agent-sync.log`. If running the syncer manually
+for debugging, unload the LaunchAgent first to avoid duplicate writers.
 
 ## Common commands
 

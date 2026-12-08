@@ -1,0 +1,12 @@
+{{- if eq .chezmoi.os "darwin" -}}
+#!/usr/bin/env bash
+set -euo pipefail
+
+# sync-sha256: {{ include "dot_local/bin/executable_herdr-agent-sync" | sha256sum }}
+# launch-agent-sha256: {{ include "Library/LaunchAgents/local.herdr-agent-sync.plist.tmpl" | sha256sum }}
+
+mkdir -p "$HOME/Library/Logs"
+domain="gui/$(id -u)"
+launchctl bootout "$domain/local.herdr-agent-sync" >/dev/null 2>&1 || true
+launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/local.herdr-agent-sync.plist"
+{{- end }}

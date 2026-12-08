@@ -164,10 +164,43 @@ class CoreWatcher:
         return received
 
 
+def supervise(port: int) -> int:
+    """Keep the foreground watcher running only while the GUI app is open."""
+    child = None
+
+    def stop_child() -> None:
+        nonlocal child
+        if child is not None:
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+            child = None
+
+    try:
+        while True:
+            app_open = subprocess.run(["/usr/bin/pgrep", "-x", "Herdr"],
+                                      stdout=subprocess.DEVNULL).returncode == 0
+            if not app_open:
+                stop_child()
+            elif child is None or child.poll() is not None:
+                child = subprocess.Popen([sys.executable, __file__, "--port", str(port)])
+            time.sleep(3)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        stop_child()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=os.environ.get("NOTCHBAR_AGENTS_PORT", "7823"),
                         help="Bartender bridge port (default: %(default)s)")
+    parser.add_argument("--while-herdr-app-open", action="store_true",
+                        help="start and stop syncing with the Herdr.app process")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("only the macOS Bartender output is implemented")
@@ -176,13 +209,15 @@ def main() -> int:
     hc = shutil.which("hc")
     if not hc:
         parser.error("hc (Herdr Core) was not found on PATH")
-    watcher = CoreWatcher(hc)
-    output = Bartender(args.port)
-
     def stop(_signal, _frame):
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, stop)
+    if args.while_herdr_app_open:
+        return supervise(args.port)
+
+    watcher = CoreWatcher(hc)
+    output = Bartender(args.port)
     print("Syncing Herdr Core to Bartender; press Ctrl-C to stop.", flush=True)
     try:
         received = False

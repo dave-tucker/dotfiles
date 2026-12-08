@@ -17,6 +17,7 @@ Library/LaunchAgents/local.work-mail-sync.plist
 {{- end }}
 {{- if ne .chezmoi.os "darwin" }}
 .local/bin/herdr-agent-sync
+Library/LaunchAgents/local.herdr-agent-sync.plist
 Library/LaunchAgents/local.chezmoi-update.plist
 {{- end }}
 {{- if ne .chezmoi.os "linux" }}
