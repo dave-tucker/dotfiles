@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Mirror Herdr Core agent status into Bartender Top Shelf on macOS."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import http.client
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+
+class Bartender:
+    STATES = {"idle": "Idle", "working": "Working", "done": "Done",
+              "blocked": "Waiting", "error": "Waiting"}
+    NAMES = {"pi": "Pi", "codex": "Codex", "claude": "Claude", "agy": "Antigravity"}
+
+    def __init__(self, port: int):
+        self.port = port
+        hostname = socket.gethostname().split(".")[0].lower()
+        self.host = re.sub(r"[^a-z0-9_-]", "", hostname)[:32] or "localhost"
+        self.pid = None
+        self.delivered = {}
+        self.attempted = {}
+
+    def payload(self, terminal: dict) -> dict | None:
+        address = terminal["address"]
+        status = terminal.get("status") or {}
+        app = str(status.get("app") or "").strip()
+        state = self.STATES.get(status.get("state"))
+        if not app or not state:
+            return None
+        identity = f"{address}:{terminal.get('created_ms')}".encode()
+        key = hashlib.sha256(identity).hexdigest()[:24]
+        remote, sep, _ = address.rpartition("/")
+        suffix = f" (Herdr · {remote})" if sep else " (Herdr)"
+        name = self.NAMES.get(app.lower(), app.capitalize())
+
+        def clean(text: str) -> str:
+            return "".join(char for char in text if char.isprintable())
+
+        suffix = clean(suffix)[:40]
+        title = status.get("title") or terminal.get("title") or address
+        return {"session_id": f"herdr:{self.host}:hc:{key}", "state": state,
+                "agent": clean(name)[:64 - len(suffix)] + suffix,
+                "title": clean(str(title))[:120], "terminal": "Herdr"}
+
+    @staticmethod
+    def running_pid() -> str | None:
+        for name in ("Bartender 7", "Bartender 6", "Bartender"):
+            result = subprocess.run(["/usr/bin/pgrep", "-x", name], capture_output=True, text=True)
+            if result.returncode == 0:
+                return result.stdout.splitlines()[0]
+        return None
+
+    def post(self, payload: dict) -> bool:
+        # HTTPConnection uses no proxy, and never follows redirects.
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=0.5)
+        try:
+            conn.request("POST", "/event", json.dumps(payload), {"Content-Type": "application/json"})
+            response = conn.getresponse()
+            if response.status != 200:
+                return False
+            result = json.loads(response.read(16384))
+            return isinstance(result, dict) and result.get("ok") is True
+        except (OSError, http.client.HTTPException, ValueError):
+            return False
+        finally:
+            conn.close()
+
+    def sync(self, terminals) -> None:
+        pid = self.running_pid()
+        if pid != self.pid:
+            self.delivered.clear()
+            self.pid = pid
+        if pid is None:
+            return
+        payloads = (self.payload(terminal) for terminal in terminals)
+        current = {p["session_id"]: p for p in payloads if p is not None}
+        for sid in self.attempted.keys() - current.keys():
+            if self.post({"session_id": sid, "agent": self.attempted[sid], "state": "Ended"}):
+                del self.attempted[sid]
+                self.delivered.pop(sid, None)
+        for sid, payload in current.items():
+            if self.delivered.get(sid) != payload:
+                self.attempted[sid] = payload["agent"]
+                if self.post(payload):
+                    self.delivered[sid] = payload
+                else:
+                    self.delivered.pop(sid, None)
+
+
+class CoreWatcher:
+    def __init__(self, hc: str):
+        self.hc = hc
+        self.terminals = {}
+
+    def put(self, terminal: dict) -> None:
+        address = terminal.get("address")
+        if isinstance(address, str):
+            if terminal.get("state") == "live":
+                self.terminals[address] = terminal
+            else:
+                self.terminals.pop(address, None)
+
+    def receive(self, message: dict) -> bool:
+        snapshot = message.get("terminals")
+        if isinstance(snapshot, list):
+            self.terminals.clear()
+            for terminal in snapshot:
+                self.put(terminal)
+            return True
+        if message.get("method") == "heartbeat":
+            return True  # Retry delivery or recover from a Bartender restart.
+        if message.get("method") != "event":
+            return False
+        event = message["params"]
+        kind, address = event.get("type"), event.get("terminal")
+        if not isinstance(address, str) or not address:
+            return False
+        if kind in ("finished", "lost", "removed"):
+            return self.terminals.pop(address, None) is not None
+        if kind == "created" and isinstance(event.get("data"), dict):
+            self.put(event["data"])
+            return True
+        terminal = self.terminals.get(address, {})
+        if kind in ("restarted", "status") or (kind == "title" and terminal.get("status")):
+            try:
+                result = subprocess.run([self.hc, "get", "--", address], capture_output=True,
+                                        text=True, check=True, timeout=2)
+                self.put(json.loads(result.stdout))
+                return True
+            except (subprocess.SubprocessError, ValueError):
+                pass
+        return False
+
+    def watch(self, output) -> bool:
+        stream = subprocess.Popen([self.hc, "events", "--json"], stdout=subprocess.PIPE, text=True)
+        received = False
+        try:
+            for line in stream.stdout:
+                try:
+                    message = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(message, dict) and self.receive(message):
+                    received = True
+                    output.sync(self.terminals.values())
+        finally:
+            if stream.poll() is None:
+                stream.terminate()
+            try:
+                stream.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                stream.kill()
+                stream.wait()
+            stream.stdout.close()
+        return received
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=os.environ.get("NOTCHBAR_AGENTS_PORT", "7823"),
+                        help="Bartender bridge port (default: %(default)s)")
+    args = parser.parse_args()
+    if sys.platform != "darwin":
+        parser.error("only the macOS Bartender output is implemented")
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+    hc = shutil.which("hc")
+    if not hc:
+        parser.error("hc (Herdr Core) was not found on PATH")
+    watcher = CoreWatcher(hc)
+    output = Bartender(args.port)
+
+    def stop(_signal, _frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, stop)
+    print("Syncing Herdr Core to Bartender; press Ctrl-C to stop.", flush=True)
+    try:
+        received = False
+        while True:
+            received = watcher.watch(output) or received
+            if not received:
+                print("No hc events received; check `hc server status`.", file=sys.stderr)
+                return 1
+            print("Herdr Core event stream disconnected; reconnecting…", file=sys.stderr)
+            time.sleep(2)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        output.sync(())
+
+
+if __name__ == "__main__":
+    sys.exit(main())

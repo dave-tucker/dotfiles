@@ -41,6 +41,15 @@ unset OPENAI_API_KEY
 
 Run `setup-work-assistant` again after changing its image, driver, mounts, or sandbox configuration.
 
+## Herdr agent status in Bartender (macOS)
+
+With `hc` (Herdr Core) and `python3` on `PATH`, and Bartender 6 or 7 running
+with Top Shelf enabled, run `~/.local/bin/herdr-agent-sync` in a terminal.
+It mirrors agents reported by `hc events` without a Herdr plugin or vendor
+hooks. Run one copy at a time; Ctrl-C stops it and dismisses its entries when
+Bartender is reachable. Use `--port` if you changed the bridge port from 7823.
+It is not started automatically. No Linux desktop output is installed.
+
 ## Common commands
 
 ```sh
