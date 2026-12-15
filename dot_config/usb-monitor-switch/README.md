@@ -63,9 +63,15 @@ machines; the launch agent includes mise shims and Homebrew on its PATH.
 
 Start in a terminal with `python3 ~/.local/bin/usb-monitor-switch`, switch USB,
 and confirm the display follows in both directions before enabling services.
-Services are deliberately not enabled automatically; complete this test first.
+Chezmoi enables/reloads the service through its run-on-change hook on apply.
+Stop the service first if testing the watcher manually.
 
 ## Services
+
+`chezmoi update` installs and activates the appropriate service automatically.
+Changes to the managed watcher, config, or service definitions reload it.
+Local config overrides require a manual restart. The commands below are for
+manual management or troubleshooting.
 
 Linux (user service, no sudo):
 
@@ -92,4 +98,4 @@ If departure mode isn't reliable but inactive-port DDC works, set `trigger` to
 `arrival` on BOTH hosts and change each command to select its OWN input.
 Do not mix strategies: commands from opposing hosts could race.
 Sleep/wake may resemble USB departure/arrival; the monitor's manual input
-selector remains the recovery path. No service is automatically enabled.
+selector remains the recovery path.
