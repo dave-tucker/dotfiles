@@ -1,0 +1,16 @@
+{
+  "vendor": "320f",
+  "product": "5044",
+  "trigger": "departure",
+  "poll_seconds": 1,
+  "debounce_seconds": 2,
+  "retry_seconds": 2,
+  "attempts": 3,
+{{- if eq .chezmoi.os "linux" }}
+  "command": ["/usr/bin/ddcutil", "--model", "MAG 341CQ X28", "setvcp", "60", "0x10"]
+{{- else if eq .chezmoi.os "darwin" }}
+  "command": ["/usr/bin/env", "m1ddc", "display", "1", "set", "input", "15"]
+{{- else }}
+  "command": []
+{{- end }}
+}

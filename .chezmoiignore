@@ -19,10 +19,12 @@ Library/LaunchAgents/local.work-mail-sync.plist
 .local/bin/herdr-agent-sync
 Library/LaunchAgents/local.herdr-agent-sync.plist
 Library/LaunchAgents/local.chezmoi-update.plist
+Library/LaunchAgents/local.usb-monitor-switch.plist
 {{- end }}
 {{- if ne .chezmoi.os "linux" }}
 .config/pipewire
 .config/pipewire/**
 .config/systemd/user/chezmoi-update.service
 .config/systemd/user/chezmoi-update.timer
+.config/systemd/user/usb-monitor-switch.service
 {{- end }}

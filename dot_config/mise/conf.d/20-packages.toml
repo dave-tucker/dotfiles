@@ -40,6 +40,7 @@
 "dnf:cmake" = { os = "linux" }
 "dnf:coreutils" = { os = "linux" }
 "dnf:curl" = { os = "linux" }
+"dnf:ddcutil" = { os = "linux" }
 "dnf:fd-find" = { os = "linux" }
 "dnf:ffmpeg" = { os = "linux" }
 "dnf:fish" = { os = "linux" }

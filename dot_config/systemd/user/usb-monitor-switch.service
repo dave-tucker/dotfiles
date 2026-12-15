@@ -1,0 +1,10 @@
+[Unit]
+Description=Switch monitor input when USB focus changes
+
+[Service]
+ExecStart=/usr/bin/env python3 %h/.local/bin/usb-monitor-switch
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
